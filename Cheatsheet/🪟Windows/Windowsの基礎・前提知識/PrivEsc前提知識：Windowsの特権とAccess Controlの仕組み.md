@@ -110,3 +110,40 @@ PrimaryとImpersonationの違い：
 
 $$UACプロンプト$$
 - 詳細🔗：[User Account Control overview - Microsoft](https://learn.microsoft.com/en-us/windows/security/application-security/application-control/user-account-control/)
+
+---
+
+## 実践Tips：別の管理者ユーザーに切り替えて昇格する
+
+**状況**：OSに`userA`としてログイン中、権限昇格で作成/判明した別の管理者アカウント`userB`の権限を使いたいが、`userB`にはリモートログオン権限がなく直接ログインできない
+
+**押さえておくべき2段階の壁**
+
+| 壁 | 内容 | 対処 |
+|---|---|---|
+| ①ユーザーの切り替え | `userB`にRemote Desktop Usersの権限がなく直接RDPできない | `runas /user:userB`で今のセッション内から間借りして`userB`のプロセスを起動 |
+| ②権限の昇格（UAC） | `runas`で`userB`に切り替えても、`userB`がAdministratorsでも**Standard userトークンのまま** | そのプロセス内でさらに`-Verb RunAs`で昇格が必要 |
+
+- `runas`は「**誰として動くか**」を変えるだけで、「**どの権限で動くか**」は変えない
+- `Start-Process -Verb RunAs`は「**今のユーザーのまま**」昇格するだけで、「**別ユーザーへの切り替え**」はできない
+- → 別ユーザー × 管理者権限が欲しい場合は、**両方を順番に**行う必要がある
+
+**コマンド例**
+
+```powershell
+# ①userBに切り替え（パスワード入力が必要）
+runas /user:COMPUTERNAME\userB cmd
+
+# ②切り替えた後のシェル内でさらに昇格（UAC確認のみ、パスワード不要）
+Start-Process cmd -Verb RunAs
+```
+
+**1コマンドにまとめる場合**
+```powershell
+runas /user:COMPUTERNAME\userB "powershell -Command Start-Process cmd -Verb RunAs"
+```
+→ `runas`でuserBに切り替え → 即座にその中で`-Verb RunAs`による昇格UACプロンプトが出る → 昇格済みシェルが起動
+
+**チェックすべきサイン**
+- `net localgroup administrators`でユーザーが追加されているのに`cd`や`icacls`が`Access is denied`になる → UACによるトークン制限を疑う
+- `whoami /priv`の`State`が`Disabled`でも権限自体は保持している場合がある（「今使っていない」だけ）
