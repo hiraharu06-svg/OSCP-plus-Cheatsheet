@@ -43,6 +43,60 @@ net start <service_name>
 ```
 - [💡Tip:サービスの開始、終了に失敗したとき](#💡Tip%20サービスの開始、終了に失敗したとき)
 
+### バイナリが書換え可能なサービスの手動列挙（ツールなし）
+
+- PowerUpが転送できない / 実行ポリシーやAMSIで弾かれる場合に、標準コマンドのみで`Get-ModifiableServiceFile`相当を行う手動版。
+- 実行中サービスのバイナリパスを抽出し、`icacls`でACLを一括チェックする。
+
+1. 実行中サービスとバイナリパスを確認
+```powershell
+Get-CimInstance -ClassName win32_service | Select Name,State,PathName | Where-Object {$_.State -like 'Running'}
+```
+
+2. 実行ファイルのACLを一括チェック
+> [!TIP]
+> 1行ずつ貼り付けるとサービス名がコマンドとして実行されエラーになる。ワンライナーはブロックごとまとめて貼り付けるか、`notepad acl.ps1`でファイルにして実行するのが確実。
+```powershell
+Get-CimInstance -ClassName win32_service | Where-Object {$_.State -eq 'Running'} | ForEach-Object {
+    if ($_.PathName -match '^"([^"]+)"' -or $_.PathName -match '^(\S+\.exe)') {
+        $exe = $matches[1]
+        if (Test-Path $exe) {
+            Write-Host "`n=== $($_.Name): $exe ==="
+            icacls $exe
+        }
+    }
+}
+```
+- ファイル実行する場合
+```powershell
+.\acl.ps1
+# 実行ポリシーで弾かれたら:
+powershell -ExecutionPolicy Bypass -File .\acl.ps1
+# 結果を保存:
+.\acl.ps1 > acl_results.txt
+```
+
+3. `icacls`出力の読み方（当たりの見分け方）
+- 低権限プリンシパルに書込み系権限が付いていれば、[Service Exploits - Service Binary Hijacking](#Service%20Exploits%20-%20Service%20Binary%20Hijacking)でバイナリを上書きできる。詳細は[ACL](../Common/権限関連の知識、コマンド.md#ACL)。
+
+| 権限表記  | 意味                           | 判定         |
+| ----- | ---------------------------- | ---------- |
+| (F)   | Full control                 | 🚨差し替え可能   |
+| (M)   | Modify                       | 🚨差し替え可能   |
+| (W)   | Write                        | ディレクトリ次第で可 |
+
+| 低権限プリンシパルの例                          | 備考                |
+| ------------------------------------- | ----------------- |
+| `BUILTIN\Users`                       | 一般ユーザー全員          |
+| `Everyone`                            | 全員                |
+| `NT AUTHORITY\Authenticated Users`    | 認証済みユーザー全員        |
+| 自身のユーザー名 / 所属グループ                      | winPEAS結果とあわせて確認  |
+
+- 当たりの例
+```
+C:\path\service.exe BUILTIN\Users:(F)   ← Usersに(F) → 上書き可能
+```
+
 ### Service Binary Hijacking w/ PowerUp（自動）
 
 #### PowerUpの準備
