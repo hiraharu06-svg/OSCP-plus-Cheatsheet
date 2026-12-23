@@ -52,6 +52,10 @@ net start <service_name>
 ```powershell
 Get-CimInstance -ClassName win32_service | Select Name,State,PathName | Where-Object {$_.State -like 'Running'}
 ```
+- `svchost.exe`経由のWindows標準サービス（ノイズになりがち）を除外したい場合
+```powershell
+Get-CimInstance -ClassName win32_service | Select Name,State,PathName | Where-Object {$_.State -like 'Running' -and $_.PathName -notlike '*svchost.exe*'}
+```
 
 2. 実行ファイルのACLを一括チェック
 > [!TIP]
